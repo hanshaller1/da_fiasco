@@ -165,6 +165,11 @@ const UNITS = {
       tog('bypass', 'BYPASS ALL', 0),
     ],
   },
+  input: {
+    label: 'INPUT', group: 'MAIN', params: [
+      { id: 'gain', label: 'INPUT', min: -24, max: 24, def: 0, unit: 'dB', bipolar: true },
+    ],
+  },
   key: {
     label: 'KEY', group: 'MAIN', params: [
       { id: 'root', label: 'ROOT', options: NOTE_NAMES, def: 9 },

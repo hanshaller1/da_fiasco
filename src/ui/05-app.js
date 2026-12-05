@@ -5,7 +5,7 @@
 // ---------------------------------------------------------------- presets --
 function snapshot() {
   const p = {};
-  for (const [k, n] of Object.entries(P)) if (Math.abs(n - DEFS[k].d.defN) > 1e-6) p[k] = +n.toFixed(5);
+  for (const [k, n] of Object.entries(P)) if (!k.startsWith('input.') && Math.abs(n - DEFS[k].d.defN) > 1e-6) p[k] = +n.toFixed(5);
   return { v: 1, p, chain: S.chain.slice(), slots: S.slots.map((x) => ({ ...x })), graphs: S.graphs.map((g) => g.map((q) => ({ ...q }))), seq: JSON.parse(JSON.stringify(S.seq)), dice: { ...S.dice } };
 }
 // Presets come from storage, the clipboard or files: rebuild every part with sane types so a
@@ -40,8 +40,9 @@ function cleanSeq(seq) {
 }
 function applyState(st) {
   st = st && typeof st === 'object' ? st : {};
-  for (const k of Object.keys(P)) P[k] = DEFS[k].d.defN;
-  for (const [k, n] of Object.entries(st.p || {})) if (k in P && Number.isFinite(+n)) P[k] = clampN(+n);
+  // the INPUT level belongs to the audio interface, not to a preset: keep it
+  for (const k of Object.keys(P)) if (!k.startsWith('input.')) P[k] = DEFS[k].d.defN;
+  for (const [k, n] of Object.entries(st.p || {})) if (k in P && !k.startsWith('input.') && Number.isFinite(+n)) P[k] = clampN(+n);
   S.chain = [...new Set((Array.isArray(st.chain) ? st.chain : []).filter((id) => FXMETA[id]))];
   S.slots = cleanSlots(st.slots);
   S.graphs = cleanGraphs(st.graphs);
@@ -171,6 +172,21 @@ function buildHeader() {
   srcBox.append(fileIn, h('button', { type: 'button', class: 'src-btn', title: 'Load an audio file (or drop one anywhere)', onclick: () => fileIn.click() }, 'LOAD…'));
   $('#mic-btn').addEventListener('click', toggleMic);
   $('#mic-dev').addEventListener('click', (e) => inputMenu(e.currentTarget));
+  // INPUT level: knob + L/R meter with clip LED; remembered in this browser
+  try { const sv = parseFloat(localStorage.getItem('debacle.inputGain')); if (Number.isFinite(sv)) P['input.gain'] = clampN(sv); } catch (e) { /* storage unavailable */ }
+  const inMeter = h('div', { class: 'in-meter', 'aria-hidden': 'true', title: 'Input level (after INPUT gain)' },
+    h('span', null, h('i', { id: 'in-l' })), h('span', null, h('i', { id: 'in-r' })), h('b', { id: 'in-clip' }));
+  $('#in-ctl').append(Knob('input.gain', { size: 32, label: 'INPUT' }), inMeter);
+  on('change', (k) => { if (k === 'input.gain') { try { localStorage.setItem('debacle.inputGain', String(P[k])); } catch (e) { /* storage unavailable */ } } });
+  let clipHold = 0;
+  on('tick', (t) => {
+    const pk = t.inPk || [0, 0], liveOn = AUDIO.srcMode === 1;
+    inMeter.classList.toggle('idle', !liveOn);
+    const sc = (v) => Math.min(1, Math.max(0, (20 * Math.log10(v + 1e-6) + 48) / 48)).toFixed(3);
+    $('#in-l').style.transform = `scaleY(${sc(pk[0])})`; $('#in-r').style.transform = `scaleY(${sc(pk[1])})`;
+    if (Math.max(pk[0], pk[1]) >= 0.98) clipHold = 45; // ~1.5 s at 30 ticks/s
+    $('#in-clip').classList.toggle('on', clipHold-- > 0);
+  });
   $('#print-btn').addEventListener('click', printLoop);
   $('#play').addEventListener('click', () => togglePlay());
   const bpm = $('#bpm');

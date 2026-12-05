@@ -66,6 +66,15 @@ body.playing .play .ic-play { display: none; }
 .src-extra { display: flex; gap: 6px; }
 #print-btn.rec { color: var(--warn); border-color: var(--warn); animation: blink 0.8s steps(2) infinite; }
 .split { display: inline-flex; }
+.in-ctl { display: inline-flex; align-items: center; gap: 4px; }
+.in-ctl .knob { width: 50px; padding: 0; }
+.in-ctl .k-value { font-size: 9.5px; }
+.in-meter { position: relative; display: flex; gap: 2px; height: 34px; padding-top: 7px; }
+.in-meter span { width: 5px; height: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; overflow: hidden; display: flex; align-items: flex-end; }
+.in-meter i { display: block; width: 100%; height: 100%; transform-origin: bottom; transform: scaleY(0); background: linear-gradient(to top, var(--mod) 0 70%, var(--accent) 70% 92%, var(--warn) 92%); }
+.in-meter b { position: absolute; top: 0; left: 50%; width: 6px; height: 4px; margin-left: -3px; border-radius: 2px; background: var(--line-2); }
+.in-meter b.on { background: var(--warn); box-shadow: 0 0 6px var(--warn); }
+.in-meter.idle { opacity: 0.35; }
 .split > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .split > .split-caret { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 0 6px; }
 #mic-btn.on { color: var(--mod); border-color: var(--mod); }

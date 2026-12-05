@@ -105,7 +105,7 @@ class DebacleEngine {
     this.graphs = DEFAULT_GRAPHS.map((g) => g.map((p) => Object.assign({}, p)));
     this.lfo = [0, 1, 2, 3].map((i) => ({ phase: 0, out: 0.5, sm: 0.5, last: -1, env: 0, rnd: new Rng(1234 + i * 77), lp: new OnePole(), hp: new OnePole(), cyc: -1, jit: 0, amp: 1 }));
     // source + transport (beat clocks advance by n / spb, so tempo changes never make them jump)
-    this.src = null; this.srcPos = 0; this.srcMode = 0; this.srcGain = 1; this.inGain = 1;
+    this.src = null; this.srcPos = 0; this.srcMode = 0; this.srcGain = 1; this.inGain = 1; this.inPk = new Float32Array(2);
     this.srcEnv = 0; this.xsrc = null; this.srcOld = 0; this.srcXf = 0; this.srcXfN = Math.max(32, Math.round(sr * 0.004));
     this.playing = false; this.ppqPlay = 0; this.ppqFree = 0;
     // buffers
@@ -388,6 +388,7 @@ class DebacleEngine {
     // source (fades in on PLAY, out on STOP, crossfades on restart / loop change)
     const L = this.bL, R = this.bR;
     const src = this.src, xfN = this.srcXfN, envStep = 1 / xfN, want = this.playing && this.srcMode !== 1;
+    const inT = dbToGain(this.banks.input.v.gain), inC = 1 - Math.exp(-1 / (0.02 * this.sr));
     for (let i = 0; i < n; i++) {
       let l = 0, r = 0;
       this.seam[i] = 0;
@@ -408,7 +409,14 @@ class DebacleEngine {
         const g = this.srcGain * this.srcEnv;
         l *= g; r *= g;
       }
-      if (this.srcMode !== 0 && inL) { l += inL[i] * this.inGain; r += (inR || inL)[i] * this.inGain; }
+      if (this.srcMode !== 0 && inL) {
+        // INPUT level (live input only), smoothed per sample; metered after the gain
+        this.inGain += (inT - this.inGain) * inC;
+        const a = inL[i] * this.inGain, c2 = (inR || inL)[i] * this.inGain;
+        l += a; r += c2;
+        const ax = a < 0 ? -a : a, cx = c2 < 0 ? -c2 : c2;
+        if (ax > this.inPk[0]) this.inPk[0] = ax; if (cx > this.inPk[1]) this.inPk[1] = cx;
+      }
       L[i] = l; R[i] = r; this.dL[i] = l; this.dR[i] = r;
     }
 
@@ -703,13 +711,13 @@ class DebacleEngine {
     for (const s of this.chain) fxl[s.id] = [s.level, s.fade, s.error || null];
     this.post({
       type: 'tick', ppq: this.ctx.ppq, playing: this.playing, src: Array.from(this.srcVal), mods,
-      peaks: Array.from(this.peaks), gr: this.gr, latency,
+      peaks: Array.from(this.peaks), inPk: Array.from(this.inPk), gr: this.gr, latency,
       st: Object.assign({}, this.stutter.state), sh: Object.assign({}, this.stretch.state), vr: this.vari.readRate,
       srcPos: this.src ? this.srcPos / this.src.len : 0, fx: fxl,
       engines: [this.stretch.fader.v, this.vari.fader.v, this.stutter.fader.v],
       viz: this.vizOn ? this.vizInfo() : null,
     });
-    this.peaks.fill(0); this.gr = 0;
+    this.peaks.fill(0); this.inPk.fill(0); this.gr = 0;
   }
 }
 

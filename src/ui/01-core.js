@@ -394,7 +394,7 @@ function gotoSource(src) {
   const el = document.getElementById('src-' + src);
   if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 900); }
 }
-function defaultDice(key) { const id = key.slice(key.lastIndexOf('.') + 1); return ['on', 'mix', 'gain', 'bend', 'seq', 'freeze', 'stop', 'bypass', 'link', 'sync', 'tsync', 'free', 'mode', 'esrc'].includes(id) || key.startsWith('main.') || key.startsWith('key.') ? 0 : 1; }
+function defaultDice(key) { const id = key.slice(key.lastIndexOf('.') + 1); return ['on', 'mix', 'gain', 'bend', 'seq', 'freeze', 'stop', 'bypass', 'link', 'sync', 'tsync', 'free', 'mode', 'esrc'].includes(id) || key.startsWith('main.') || key.startsWith('key.') || key.startsWith('input.') ? 0 : 1; }
 
 // Target picker (modal list of all parameters, grouped)
 function targetGroups(excludeSrc) {

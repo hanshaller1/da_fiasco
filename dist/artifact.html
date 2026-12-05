@@ -72,6 +72,15 @@ body.playing .play .ic-play { display: none; }
 .src-extra { display: flex; gap: 6px; }
 #print-btn.rec { color: var(--warn); border-color: var(--warn); animation: blink 0.8s steps(2) infinite; }
 .split { display: inline-flex; }
+.in-ctl { display: inline-flex; align-items: center; gap: 4px; }
+.in-ctl .knob { width: 50px; padding: 0; }
+.in-ctl .k-value { font-size: 9.5px; }
+.in-meter { position: relative; display: flex; gap: 2px; height: 34px; padding-top: 7px; }
+.in-meter span { width: 5px; height: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 2px; overflow: hidden; display: flex; align-items: flex-end; }
+.in-meter i { display: block; width: 100%; height: 100%; transform-origin: bottom; transform: scaleY(0); background: linear-gradient(to top, var(--mod) 0 70%, var(--accent) 70% 92%, var(--warn) 92%); }
+.in-meter b { position: absolute; top: 0; left: 50%; width: 6px; height: 4px; margin-left: -3px; border-radius: 2px; background: var(--line-2); }
+.in-meter b.on { background: var(--warn); box-shadow: 0 0 6px var(--warn); }
+.in-meter.idle { opacity: 0.35; }
 .split > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .split > .split-caret { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 0 6px; }
 #mic-btn.on { color: var(--mod); border-color: var(--mod); }
@@ -391,6 +400,7 @@ body.dropping .drop-hint { display: grid; }
       </div>
       <div class="src-extra">
         <span class="split"><button id="mic-btn" class="btn ghost sm" type="button" aria-pressed="false" title="Process the live audio input instead of the loop">LIVE IN</button><button id="mic-dev" class="btn ghost sm split-caret" type="button" aria-haspopup="menu" aria-label="Choose audio input" title="Choose audio input (e.g. your audio interface)">▾</button></span>
+        <div id="in-ctl" class="in-ctl" role="group" aria-label="Input level"></div>
         <button id="print-btn" class="btn ghost sm" type="button" title="Record one loop of the output and use it as the new source">PRINT</button>
       </div>
     </div>
@@ -1100,6 +1110,11 @@ const UNITS = {
       pct('auto', 'AUTO-GAIN', 0),
       pct('mix', 'MIX', 100),
       tog('bypass', 'BYPASS ALL', 0),
+    ],
+  },
+  input: {
+    label: 'INPUT', group: 'MAIN', params: [
+      { id: 'gain', label: 'INPUT', min: -24, max: 24, def: 0, unit: 'dB', bipolar: true },
     ],
   },
   key: {
@@ -8143,7 +8158,7 @@ class DebacleEngine {
     this.graphs = DEFAULT_GRAPHS.map((g) => g.map((p) => Object.assign({}, p)));
     this.lfo = [0, 1, 2, 3].map((i) => ({ phase: 0, out: 0.5, sm: 0.5, last: -1, env: 0, rnd: new Rng(1234 + i * 77), lp: new OnePole(), hp: new OnePole(), cyc: -1, jit: 0, amp: 1 }));
     // source + transport (beat clocks advance by n / spb, so tempo changes never make them jump)
-    this.src = null; this.srcPos = 0; this.srcMode = 0; this.srcGain = 1; this.inGain = 1;
+    this.src = null; this.srcPos = 0; this.srcMode = 0; this.srcGain = 1; this.inGain = 1; this.inPk = new Float32Array(2);
     this.srcEnv = 0; this.xsrc = null; this.srcOld = 0; this.srcXf = 0; this.srcXfN = Math.max(32, Math.round(sr * 0.004));
     this.playing = false; this.ppqPlay = 0; this.ppqFree = 0;
     // buffers
@@ -8426,6 +8441,7 @@ class DebacleEngine {
     // source (fades in on PLAY, out on STOP, crossfades on restart / loop change)
     const L = this.bL, R = this.bR;
     const src = this.src, xfN = this.srcXfN, envStep = 1 / xfN, want = this.playing && this.srcMode !== 1;
+    const inT = dbToGain(this.banks.input.v.gain), inC = 1 - Math.exp(-1 / (0.02 * this.sr));
     for (let i = 0; i < n; i++) {
       let l = 0, r = 0;
       this.seam[i] = 0;
@@ -8446,7 +8462,14 @@ class DebacleEngine {
         const g = this.srcGain * this.srcEnv;
         l *= g; r *= g;
       }
-      if (this.srcMode !== 0 && inL) { l += inL[i] * this.inGain; r += (inR || inL)[i] * this.inGain; }
+      if (this.srcMode !== 0 && inL) {
+        // INPUT level (live input only), smoothed per sample; metered after the gain
+        this.inGain += (inT - this.inGain) * inC;
+        const a = inL[i] * this.inGain, c2 = (inR || inL)[i] * this.inGain;
+        l += a; r += c2;
+        const ax = a < 0 ? -a : a, cx = c2 < 0 ? -c2 : c2;
+        if (ax > this.inPk[0]) this.inPk[0] = ax; if (cx > this.inPk[1]) this.inPk[1] = cx;
+      }
       L[i] = l; R[i] = r; this.dL[i] = l; this.dR[i] = r;
     }
 
@@ -8741,13 +8764,13 @@ class DebacleEngine {
     for (const s of this.chain) fxl[s.id] = [s.level, s.fade, s.error || null];
     this.post({
       type: 'tick', ppq: this.ctx.ppq, playing: this.playing, src: Array.from(this.srcVal), mods,
-      peaks: Array.from(this.peaks), gr: this.gr, latency,
+      peaks: Array.from(this.peaks), inPk: Array.from(this.inPk), gr: this.gr, latency,
       st: Object.assign({}, this.stutter.state), sh: Object.assign({}, this.stretch.state), vr: this.vari.readRate,
       srcPos: this.src ? this.srcPos / this.src.len : 0, fx: fxl,
       engines: [this.stretch.fader.v, this.vari.fader.v, this.stutter.fader.v],
       viz: this.vizOn ? this.vizInfo() : null,
     });
-    this.peaks.fill(0); this.gr = 0;
+    this.peaks.fill(0); this.inPk.fill(0); this.gr = 0;
   }
 }
 
@@ -9171,7 +9194,7 @@ function gotoSource(src) {
   const el = document.getElementById('src-' + src);
   if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 900); }
 }
-function defaultDice(key) { const id = key.slice(key.lastIndexOf('.') + 1); return ['on', 'mix', 'gain', 'bend', 'seq', 'freeze', 'stop', 'bypass', 'link', 'sync', 'tsync', 'free', 'mode', 'esrc'].includes(id) || key.startsWith('main.') || key.startsWith('key.') ? 0 : 1; }
+function defaultDice(key) { const id = key.slice(key.lastIndexOf('.') + 1); return ['on', 'mix', 'gain', 'bend', 'seq', 'freeze', 'stop', 'bypass', 'link', 'sync', 'tsync', 'free', 'mode', 'esrc'].includes(id) || key.startsWith('main.') || key.startsWith('key.') || key.startsWith('input.') ? 0 : 1; }
 
 // Target picker (modal list of all parameters, grouped)
 function targetGroups(excludeSrc) {
@@ -10196,7 +10219,7 @@ let padDraw = () => {};
 // ---------------------------------------------------------------- presets --
 function snapshot() {
   const p = {};
-  for (const [k, n] of Object.entries(P)) if (Math.abs(n - DEFS[k].d.defN) > 1e-6) p[k] = +n.toFixed(5);
+  for (const [k, n] of Object.entries(P)) if (!k.startsWith('input.') && Math.abs(n - DEFS[k].d.defN) > 1e-6) p[k] = +n.toFixed(5);
   return { v: 1, p, chain: S.chain.slice(), slots: S.slots.map((x) => ({ ...x })), graphs: S.graphs.map((g) => g.map((q) => ({ ...q }))), seq: JSON.parse(JSON.stringify(S.seq)), dice: { ...S.dice } };
 }
 // Presets come from storage, the clipboard or files: rebuild every part with sane types so a
@@ -10231,8 +10254,9 @@ function cleanSeq(seq) {
 }
 function applyState(st) {
   st = st && typeof st === 'object' ? st : {};
-  for (const k of Object.keys(P)) P[k] = DEFS[k].d.defN;
-  for (const [k, n] of Object.entries(st.p || {})) if (k in P && Number.isFinite(+n)) P[k] = clampN(+n);
+  // the INPUT level belongs to the audio interface, not to a preset: keep it
+  for (const k of Object.keys(P)) if (!k.startsWith('input.')) P[k] = DEFS[k].d.defN;
+  for (const [k, n] of Object.entries(st.p || {})) if (k in P && !k.startsWith('input.') && Number.isFinite(+n)) P[k] = clampN(+n);
   S.chain = [...new Set((Array.isArray(st.chain) ? st.chain : []).filter((id) => FXMETA[id]))];
   S.slots = cleanSlots(st.slots);
   S.graphs = cleanGraphs(st.graphs);
@@ -10362,6 +10386,21 @@ function buildHeader() {
   srcBox.append(fileIn, h('button', { type: 'button', class: 'src-btn', title: 'Load an audio file (or drop one anywhere)', onclick: () => fileIn.click() }, 'LOAD…'));
   $('#mic-btn').addEventListener('click', toggleMic);
   $('#mic-dev').addEventListener('click', (e) => inputMenu(e.currentTarget));
+  // INPUT level: knob + L/R meter with clip LED; remembered in this browser
+  try { const sv = parseFloat(localStorage.getItem('debacle.inputGain')); if (Number.isFinite(sv)) P['input.gain'] = clampN(sv); } catch (e) { /* storage unavailable */ }
+  const inMeter = h('div', { class: 'in-meter', 'aria-hidden': 'true', title: 'Input level (after INPUT gain)' },
+    h('span', null, h('i', { id: 'in-l' })), h('span', null, h('i', { id: 'in-r' })), h('b', { id: 'in-clip' }));
+  $('#in-ctl').append(Knob('input.gain', { size: 32, label: 'INPUT' }), inMeter);
+  on('change', (k) => { if (k === 'input.gain') { try { localStorage.setItem('debacle.inputGain', String(P[k])); } catch (e) { /* storage unavailable */ } } });
+  let clipHold = 0;
+  on('tick', (t) => {
+    const pk = t.inPk || [0, 0], liveOn = AUDIO.srcMode === 1;
+    inMeter.classList.toggle('idle', !liveOn);
+    const sc = (v) => Math.min(1, Math.max(0, (20 * Math.log10(v + 1e-6) + 48) / 48)).toFixed(3);
+    $('#in-l').style.transform = `scaleY(${sc(pk[0])})`; $('#in-r').style.transform = `scaleY(${sc(pk[1])})`;
+    if (Math.max(pk[0], pk[1]) >= 0.98) clipHold = 45; // ~1.5 s at 30 ticks/s
+    $('#in-clip').classList.toggle('on', clipHold-- > 0);
+  });
   $('#print-btn').addEventListener('click', printLoop);
   $('#play').addEventListener('click', () => togglePlay());
   const bpm = $('#bpm');
