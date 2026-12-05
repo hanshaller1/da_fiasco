@@ -65,6 +65,9 @@ body.playing .play .ic-play { display: none; }
 #src-name { position: absolute; right: 6px; top: 2px; font: 600 10px var(--f-mono); color: var(--fg); background: var(--panel); padding: 0 4px; border-radius: 3px; }
 .src-extra { display: flex; gap: 6px; }
 #print-btn.rec { color: var(--warn); border-color: var(--warn); animation: blink 0.8s steps(2) infinite; }
+.split { display: inline-flex; }
+.split > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.split > .split-caret { border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 0 6px; }
 #mic-btn.on { color: var(--mod); border-color: var(--mod); }
 @keyframes blink { 50% { opacity: 0.45; } }
 .presetbar { grid-area: preset; display: flex; align-items: center; gap: 4px; }
@@ -285,13 +288,13 @@ body.playing .play .ic-play { display: none; }
 .menu.cols2 { columns: 2; column-gap: 4px; min-width: 340px; }
 .menu-title { font: 800 15px var(--f-display); letter-spacing: 0.06em; padding: 6px 8px 4px; column-span: all; }
 .menu-sep { font: 600 9.5px var(--f-mono); color: var(--fg-faint); letter-spacing: 0.08em; padding: 7px 8px 3px; border-top: 1px solid var(--line); margin-top: 3px; break-after: avoid; }
-.menu-item { display: flex; width: 100%; justify-content: space-between; gap: 12px; border: 0; background: none; padding: 5px 8px; border-radius: 3px; text-align: left; cursor: pointer; font: 500 12px var(--f-ui); break-inside: avoid; }
+.menu-item { display: flex; width: 100%; justify-content: flex-start; gap: 12px; border: 0; background: none; padding: 5px 8px; border-radius: 3px; text-align: left; cursor: pointer; font: 500 12px var(--f-ui); break-inside: avoid; }
 .menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--panel); outline: none; }
 .menu-item:disabled { color: var(--fg-faint); cursor: default; }
 .menu-item.checked { color: var(--accent); }
-.menu-item.checked::before { content: "● "; font-size: 8px; }
+.menu-item.checked::before { content: "●"; font-size: 8px; margin-right: -6px; align-self: center; }
 .menu-item.danger { color: var(--warn); }
-.menu-hint { font: 500 10px var(--f-mono); color: var(--fg-faint); }
+.menu-hint { font: 500 10px var(--f-mono); color: var(--fg-faint); margin-left: auto; }
 .menu-range { display: flex; align-items: center; gap: 8px; padding: 4px 8px; }
 .menu-range input { flex: 1; accent-color: var(--accent); min-width: 80px; }
 .menu-range.named .mr-name { font: 600 10.5px var(--f-mono); width: 92px; color: var(--fg-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -170,6 +170,7 @@ function buildHeader() {
   fileIn.addEventListener('change', () => { loadFile(fileIn.files[0]); fileIn.value = ''; });
   srcBox.append(fileIn, h('button', { type: 'button', class: 'src-btn', title: 'Load an audio file (or drop one anywhere)', onclick: () => fileIn.click() }, 'LOAD…'));
   $('#mic-btn').addEventListener('click', toggleMic);
+  $('#mic-dev').addEventListener('click', (e) => inputMenu(e.currentTarget));
   $('#print-btn').addEventListener('click', printLoop);
   $('#play').addEventListener('click', () => togglePlay());
   const bpm = $('#bpm');

@@ -193,20 +193,75 @@ async function loadFile(file) {
   } catch (e) { toast('Could not decode that file. Try WAV, MP3, OGG or FLAC.'); }
 }
 
+// ---- live input (audio interface / microphone) with device choice
+function micUi(on) {
+  const b = $('#mic-btn'); if (!b) return;
+  b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  b.title = on && AUDIO.inputLabel ? 'Live input: ' + AUDIO.inputLabel : 'Process the live audio input instead of the loop';
+}
+function stopMic() {
+  if (AUDIO.micNode) { AUDIO.micNode.disconnect(); AUDIO.micNode = null; }
+  if (AUDIO.micStream) { for (const t of AUDIO.micStream.getTracks()) t.stop(); AUDIO.micStream = null; } // releases the device
+}
+async function startMic(deviceId) {
+  const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } };
+  if (deviceId) audio.deviceId = { exact: deviceId };
+  const stream = await navigator.mediaDevices.getUserMedia({ audio });
+  stopMic();
+  AUDIO.micStream = stream;
+  AUDIO.micNode = AUDIO.ctx.createMediaStreamSource(stream); AUDIO.micNode.connect(AUDIO.node);
+  const tr = stream.getAudioTracks()[0], set = tr && tr.getSettings ? tr.getSettings() : {};
+  AUDIO.inputLabel = (tr && tr.label) || AUDIO.inputLabel || 'default input';
+  if (set.deviceId) { AUDIO.inputId = set.deviceId; try { localStorage.setItem('debacle.input', set.deviceId); } catch (e) { /* storage unavailable */ } }
+  if (tr) tr.addEventListener('ended', () => { if (AUDIO.micStream === stream) { stopMic(); AUDIO.srcMode = 0; post({ type: 'srcmode', mode: 0 }); micUi(false); toast('The audio input was disconnected.'); } });
+  AUDIO.srcMode = 1; post({ type: 'srcmode', mode: 1 }); micUi(true);
+  toast(`Live input: ${AUDIO.inputLabel}${set.channelCount ? ` · ${set.channelCount} ch` : ''}. Use headphones to avoid feedback.`);
+}
 async function toggleMic() {
   const ok = await startAudio(); if (!ok) return;
-  if (AUDIO.micNode) {
-    AUDIO.micNode.disconnect(); AUDIO.micNode = null;
-    if (AUDIO.micStream) { for (const t of AUDIO.micStream.getTracks()) t.stop(); AUDIO.micStream = null; } // releases the microphone
-    AUDIO.srcMode = 0; post({ type: 'srcmode', mode: 0 }); $('#mic-btn').classList.remove('on'); $('#mic-btn').setAttribute('aria-pressed', 'false'); return;
+  if (AUDIO.micNode) { stopMic(); AUDIO.srcMode = 0; post({ type: 'srcmode', mode: 0 }); micUi(false); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Live input is not available here. Load an audio file instead.'); return; }
+  if (AUDIO.inputId === undefined) { try { AUDIO.inputId = localStorage.getItem('debacle.input') || ''; } catch (e) { AUDIO.inputId = ''; } }
+  try { await startMic(AUDIO.inputId); }
+  catch (e) {
+    // a remembered device that is gone: fall back to the default input
+    if (AUDIO.inputId && (e.name === 'OverconstrainedError' || e.name === 'NotFoundError')) { AUDIO.inputId = ''; try { await startMic(''); return; } catch (e2) { e = e2; } }
+    toast(e && e.name === 'NotAllowedError' ? 'Access to the audio input was blocked. Allow it in the browser’s site settings.' : 'Live input is not available here. Load an audio file instead.');
   }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    AUDIO.micStream = stream;
-    AUDIO.micNode = AUDIO.ctx.createMediaStreamSource(stream); AUDIO.micNode.connect(AUDIO.node);
-    AUDIO.srcMode = 1; post({ type: 'srcmode', mode: 1 }); $('#mic-btn').classList.add('on'); $('#mic-btn').setAttribute('aria-pressed', 'true');
-    toast('Live input on. Use headphones to avoid feedback.');
-  } catch (e) { toast('Live input is not available here. Load an audio file instead.'); }
+}
+// device menu next to LIVE IN
+async function inputMenu(anchor) {
+  const md = navigator.mediaDevices;
+  if (!md || !md.enumerateDevices) { toast('This browser cannot list audio inputs here.'); return; }
+  if (AUDIO.inputId === undefined) { try { AUDIO.inputId = localStorage.getItem('debacle.input') || ''; } catch (e) { AUDIO.inputId = ''; } }
+  let devs = [];
+  try { devs = (await md.enumerateDevices()).filter((d) => d.kind === 'audioinput'); } catch (e) { /* listing refused */ }
+  const r = anchor.getBoundingClientRect();
+  if (!devs.length) { toast('No audio inputs found. Connect your interface and try again.'); return; }
+  const named = devs.some((d) => d.label);
+  const cur = AUDIO.inputId || 'default';
+  const items = devs.map((d, i) => ({
+    label: d.label || `Input ${i + 1}`,
+    checked: d.deviceId === cur || (!AUDIO.inputId && i === 0 && !devs.some((x) => x.deviceId === 'default')),
+    act: async () => {
+      AUDIO.inputId = d.deviceId; AUDIO.inputLabel = d.label || `Input ${i + 1}`;
+      try { localStorage.setItem('debacle.input', d.deviceId); } catch (e) { /* storage unavailable */ }
+      const ok = await startAudio(); if (!ok) return;
+      try { await startMic(d.deviceId); } catch (e) { toast('That input could not be opened. Check the browser’s permission for this page.'); }
+    },
+  }));
+  if (!named) {
+    items.push({ sep: 'Names appear once access is allowed' });
+    items.push({ label: 'Allow access and show names', act: async () => {
+      try { const st = await md.getUserMedia({ audio: true }); for (const t of st.getTracks()) t.stop(); inputMenu(anchor); }
+      catch (e) { toast('Access to the audio input was blocked. Allow it in the browser’s site settings.'); }
+    } });
+  }
+  if (AUDIO.micNode) { items.push({ sep: true }); items.push({ label: 'Turn live input off', act: () => toggleMic() }); }
+  menu(items, r.left, r.bottom + 4, { title: 'AUDIO INPUT' });
+}
+if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+  navigator.mediaDevices.addEventListener('devicechange', () => { if (openMenu && openMenu.querySelector('.menu-title')?.textContent === 'AUDIO INPUT') closeMenu(); });
 }
 
 function printLoop() {
